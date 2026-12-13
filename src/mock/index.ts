@@ -186,6 +186,15 @@ export function createWorldMock(data: MockData = createMockData()): WorldMock {
   });
   const entries = (map: Map<number, Record<string, unknown>>) => [...map].map(([id, v]) => ({ id, ...v }));
   /** Profil; `own` = eigenes Profil (sonst ohne Rechnungsadresse und private E-Mail). */
+  // Variante für `ownProfileWithoutCombinations`: nur Bezeichnungen, keine combination.
+  const groupsValuesWithoutCombination = (m: MockMember) => ({
+    groups: (m.functions ?? []).map((f) => ({
+      name: f.functionName,
+      level: levelById(f.levelId)!.name,
+      start_date: f.start_date,
+      end_date: f.end_date,
+    })),
+  });
   const profile = (m: MockMember, own: boolean): WorldMyProfile => {
     const s = state(m);
     return {
@@ -238,7 +247,8 @@ export function createWorldMock(data: MockData = createMockData()): WorldMock {
           display_order: 6,
           code: 'groups',
           can_edit: false,
-          values: groupsValues(m),
+          values:
+            own && m.ownProfileWithoutCombinations ? groupsValuesWithoutCombination(m) : groupsValues(m),
         },
         { category_name: 'Work', display_order: 7, code: 'work', can_edit: true, values: entries(s.work) },
         {

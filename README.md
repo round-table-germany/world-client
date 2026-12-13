@@ -46,7 +46,12 @@ if (res.kind === 'tfa_required') {
 if (res.kind === 'ok') {
   const { global_auth_token, local_auth_token, me } = res.data;
   const profile = await world.myProfile(local_auth_token); // my-profile braucht das lokale Token
-  const functions = myFunctions(profile); // aktuell gültige Ämter
+  const functions = myFunctions(profile); // aktuell gültige Ämter (nur aus dem eigenen Profil)
+  // Für Berechtigungen: Ämter aus my-profile/ UND members/<eigene ID>/ (dort stehen combination.id verlässlich)
+  const { functions: offices, sources } = await world.myOffices(
+    { globalToken: global_auth_token, localToken: local_auth_token },
+    me.id,
+  );
   const club = await world.level(global_auth_token, me.level_id);
   const board = parseBoard(club.board);
 }
@@ -126,3 +131,15 @@ Version in `package.json` anheben (SemVer), committen und taggen – Projekte bi
 npm version minor            # erzeugt Commit und Tag vX.Y.Z
 git push --follow-tags
 ```
+
+## Ämter und `combination.id`
+
+Ämter stehen in der Profilkategorie `groups`; maßgeblich ist je Eintrag die `combination.id` (Amt auf einer Ebene),
+gültig solange das heutige Datum in `start_date … end_date` liegt.
+
+- Die Auswertung (`myFunctions`, `extractProfileFunctionMatches`) akzeptiert `combination` als Objekt mit `id`, als
+  Zahl oder als Ziffernfolge sowie `combination_id`. Findet sich in `groups` nichts, wird das ganze Profil durchsucht.
+- **Im Betrieb beobachtet:** `my-profile/` lieferte für ein Mitglied keine aktuellen Einträge mit `combination`,
+  `members/<ID>/` für dasselbe Mitglied dagegen schon. Für Berechtigungen, deren Ämter aus `members/:id/` ausgewählt
+  werden, deshalb `myOffices()` verwenden: Es liest beide Quellen, vereinigt sie und liefert je Quelle die Fundstellen
+  (zur Fehlersuche). Der Mock bildet den Fall mit `ownProfileWithoutCombinations: true` nach.

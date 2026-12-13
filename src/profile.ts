@@ -82,8 +82,11 @@ function labelOf(combination: Record<string, unknown>, entry: Record<string, unk
 }
 
 function toFunction(entry: Record<string, unknown>): MemberFunction | null {
+  if (!('combination' in entry) && !('combination_id' in entry)) return null;
   const combination = asRecord(entry.combination);
-  const combinationId = asNumber(combination?.id) ?? asNumber(entry.combination_id);
+  // `combination` als Objekt mit `id`, als Zahl oder als Ziffernfolge; alternativ `combination_id`.
+  const combinationId =
+    asNumber(combination?.id) ?? asNumber(entry.combination) ?? asNumber(entry.combination_id);
   if (combinationId === null) return null;
   return {
     combinationId,
@@ -108,7 +111,7 @@ export function extractFunctionMatches(
 ): FunctionMatch[] {
   const found: FunctionMatch[] = [];
   const visit = (node: unknown, depth: number, path: string) => {
-    if (depth > 6 || node === null || typeof node !== 'object') return;
+    if (depth > 10 || node === null || typeof node !== 'object') return;
     if (Array.isArray(node)) {
       node.forEach((n, i) => visit(n, depth + 1, `${path}[${i}]`));
       return;
@@ -143,7 +146,31 @@ export function groupsSource(data: WorldMemberProfile | Record<string, unknown>)
   return (data as Record<string, unknown>).groups ?? null;
 }
 
+/**
+ * Amtseinträge eines ganzen Profils (`my-profile/` oder `members/:id/`): zuerst in der Kategorie „groups“;
+ * findet sich dort nichts, im ganzen Profil (`searched: 'whole_profile'`).
+ */
+export function extractProfileFunctionMatches(
+  profile: WorldMemberProfile | Record<string, unknown>,
+  today = new Date().toISOString().slice(0, 10),
+): { matches: FunctionMatch[]; searched: 'groups' | 'whole_profile' } {
+  const groups = groupsSource(profile);
+  const matches = groups === null ? [] : extractFunctionMatches(groups, today);
+  if (matches.length > 0) return { matches, searched: 'groups' };
+  return { matches: extractFunctionMatches(profile, today), searched: 'whole_profile' };
+}
+
+/** Aktuelle Ämter aus mehreren Listen, je Kombination einmal (Reihenfolge der ersten Fundstelle). */
+export function mergeFunctions(...lists: MemberFunction[][]): MemberFunction[] {
+  const seen = new Set<number>();
+  return lists.flat().filter((f) => !seen.has(f.combinationId) && seen.add(f.combinationId));
+}
+
 /** Aktuell gültige Ämter aus `my-profile/` oder `members/:id/`. */
-export function myFunctions(profile: WorldMemberProfile): MemberFunction[] {
-  return extractFunctions(groupsSource(profile) ?? []);
+export function myFunctions(
+  profile: WorldMemberProfile,
+  today = new Date().toISOString().slice(0, 10),
+): MemberFunction[] {
+  const { matches } = extractProfileFunctionMatches(profile, today);
+  return mergeFunctions(matches.filter((m) => m.status === 'current').map((m) => m.function));
 }
