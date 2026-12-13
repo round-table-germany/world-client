@@ -29,6 +29,11 @@ export interface MockMember {
   tfa?: string;
   member_until_date?: string;
   functions?: MockFunction[];
+  /**
+   * Nachbildung eines im Betrieb beobachteten Falls: `my-profile/` liefert die Ämter dieses Mitglieds ohne
+   * `combination` (nur Bezeichnungen), `members/:id/` dagegen mit.
+   */
+  ownProfileWithoutCombinations?: boolean;
 }
 
 export const FUNCTIONS = [

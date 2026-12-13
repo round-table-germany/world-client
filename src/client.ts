@@ -1,8 +1,10 @@
 import { TtlCache } from './cache.js';
+import { extractProfileFunctionMatches, mergeFunctions, type FunctionMatch } from './profile.js';
 import { Family } from './constants.js';
 import { SlidingWindowLimiter } from './limiter.js';
 import type {
   FavoriteType,
+  MemberFunction,
   PrivacyField,
   PrivacyLevel,
   WorldAddress,
@@ -186,6 +188,35 @@ export class WorldClient {
    */
   member(globalToken: string, memberId: number): Promise<WorldMemberProfile> {
     return this.get<WorldMemberProfile>(`members/${memberId}/`, globalToken);
+  }
+
+  /**
+   * Aktuelle Ämter des angemeldeten Mitglieds aus BEIDEN Quellen: `my-profile/` (lokales Token) und
+   * `members/<eigene ID>/` (globales Token), vereinigt je `combination.id`.
+   *
+   * Hintergrund: `my-profile/` liefert die Ämter nicht zwingend in derselben Form wie `members/:id/` (beobachtet:
+   * keine aktuellen Einträge mit `combination` im eigenen Profil, wohl aber im Mitgliederprofil). Wer Ämter aus
+   * `members/:id/` auswählt (z. B. für Berechtigungen), muss dieselbe Quelle prüfen. Fällt eine Quelle aus, zählt
+   * die andere; fallen beide aus, wird der erste Fehler geworfen.
+   */
+  async myOffices(
+    tokens: { globalToken: string; localToken: string },
+    memberId: number,
+    today = new Date().toISOString().slice(0, 10),
+  ): Promise<MyOffices> {
+    const [own, pub] = await Promise.allSettled([
+      this.myProfile(tokens.localToken),
+      this.member(tokens.globalToken, memberId),
+    ]);
+    if (own.status === 'rejected' && pub.status === 'rejected') throw own.reason;
+    const source = (r: PromiseSettledResult<WorldMemberProfile | WorldMyProfile>): OfficeSource =>
+      r.status === 'fulfilled'
+        ? { ...extractProfileFunctionMatches(r.value, today), profile: r.value }
+        : { error: r.reason instanceof Error ? r.reason : new Error(String(r.reason)) };
+    const sources = { myProfile: source(own), memberProfile: source(pub) };
+    const current = (s: OfficeSource) =>
+      'error' in s ? [] : s.matches.filter((m) => m.status === 'current').map((m) => m.function);
+    return { functions: mergeFunctions(current(sources.myProfile), current(sources.memberProfile)), sources };
   }
 
   async searchMembers(
@@ -590,4 +621,19 @@ export class WorldClient {
 function stripQuery(path: string): string {
   const i = path.indexOf('?');
   return i === -1 ? path : path.slice(0, i);
+}
+
+/** Eine Quelle für `myOffices()`: gefundene Einträge samt Suchbereich und Rohprofil – oder der Fehler. */
+export type OfficeSource =
+  | {
+      matches: FunctionMatch[];
+      searched: 'groups' | 'whole_profile';
+      profile: WorldMemberProfile | WorldMyProfile;
+    }
+  | { error: Error };
+
+export interface MyOffices {
+  /** Aktuelle Ämter aus beiden Quellen, je `combination.id` einmal. */
+  functions: MemberFunction[];
+  sources: { myProfile: OfficeSource; memberProfile: OfficeSource };
 }
